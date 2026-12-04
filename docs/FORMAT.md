@@ -29,7 +29,11 @@ l'utilisateur.
       "valeur": 85000,
       "precision": "P2",
       "site": null,
-      "resultat": {}
+      "resultat": {},
+      "creePar": "Marie",
+      "creeLe": "2026-12-03T09:12:00.000Z",
+      "modifiePar": "Paul",
+      "modifieLe": "2026-12-04T14:30:00.000Z"
     }
   ],
   "sectionsStatus": {
@@ -56,6 +60,23 @@ l'utilisateur.
 Les fichiers supprimés sont déplacés vers `.corbeille/` avec un préfixe temporel.
 Ils ne sont jamais supprimés directement par l'application.
 
+## Auteur des lignes
+
+`creePar`, `creeLe`, `modifiePar` et `modifieLe` sont facultatifs. Ils sont
+absents des fichiers antérieurs et le restent tant que la ligne n'est pas
+touchée.
+
+- `creeLe` / `modifieLe` : date ISO de la création ou de la dernière
+  modification du contenu de la ligne par un utilisateur ;
+- `creePar` / `modifiePar` : nom saisi sur le poste à ce moment-là, absent si
+  aucun nom n'a été donné ;
+- un recalcul (`resultat`), l'ouverture du fichier ou un changement de version
+  des facteurs ne modifient pas ces champs.
+
+Le nom vient des réglages locaux de l'application (Tauri : `settings.json` du
+dossier de configuration ; navigateur : stockage de l'onglet). Il n'est jamais
+écrit ailleurs que dans les lignes signées.
+
 ## Dossier partagé
 
 `updatedAt` sert de numéro de version. L'application retient celui qu'elle a lu
@@ -64,6 +85,28 @@ et refuse d'écrire si le fichier en porte un autre au moment d'enregistrer
 ou mettre sa version de côté : elle est écrite dans `conflits/` sous la forme
 `<horodatage>-<nom du bilan>`, hors de la bibliothèque, et se réimporte comme
 un bilan ordinaire.
+
+## Présence
+
+Chaque poste qui a un bilan ouvert écrit son propre fichier
+`presence/<identifiant du poste>.json` dans le dossier de travail :
+
+```json
+{
+  "app": "open-carbon-tool",
+  "posteId": "uuid",
+  "nom": "Marie",
+  "bilan": "acme-2025.ocbilan.json",
+  "vuLe": "2026-12-04T14:30:00.000Z"
+}
+```
+
+Le fichier est écrit à l'ouverture du bilan, réécrit toutes les 2 minutes et
+supprimé à la fermeture (retour à la liste, fermeture de la fenêtre ou de
+l'onglet). Une entrée dont `vuLe` date de plus de 5 minutes est ignorée. Le
+bilan est désigné par son nom de fichier, le chemin complet variant d'un poste
+à l'autre. Ces fichiers ne sont pas des bilans : la bibliothèque ne liste que
+les `.ocbilan.json` à la racine du dossier.
 
 ## Facteurs personnalisés
 

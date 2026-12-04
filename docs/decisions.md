@@ -118,3 +118,26 @@ assemblant le tout à la lecture. À valider sur un vrai SharePoint avant de
 figer le format (délais de synchronisation, fréquence d'écriture tolérée).
 Fusion ligne par ligne dans un fichier unique écartée : elle ne protège pas
 des copies en conflit créées par le client de synchronisation.
+
+## 2026-12-04 — Qui a fait quoi : auteur par ligne et présence par poste
+
+Préparation de l'étape 2, sans changer la structure des fichiers.
+
+- Nom du poste dans les réglages locaux de l'application, jamais dans le
+  dossier partagé. Sans nom, l'application fonctionne comme avant ; les dates
+  sont tout de même notées.
+- Auteur et date par ligne : champs facultatifs `creePar`, `creeLe`,
+  `modifiePar`, `modifieLe`. Ils sont posés en comparant le contenu de chaque
+  ligne avant et après une action de l'utilisateur ; le résultat calculé est
+  exclu de la comparaison. Le chargement et le recalcul ne passent pas par
+  cette signature, ce qui préserve la garantie de l'étape 1 : ouvrir un bilan
+  n'écrit rien.
+- Présence : un fichier par poste dans `presence/`, donc un seul auteur par
+  fichier et aucun conflit de synchronisation possible. Écriture toutes les
+  2 minutes (lecture toutes les 30 secondes, qui ne déclenche pas de
+  synchronisation), périmé après 5 minutes. Purement indicatif. Ces fichiers
+  sont éphémères : l'application les supprime elle-même à la fermeture, sans
+  passer par `.corbeille/`, contrairement aux bilans.
+- En mode navigateur, chaque onglet compte comme un poste (nom et identifiant
+  gardés dans `sessionStorage`), ce qui permet de tester à deux sur une seule
+  machine.

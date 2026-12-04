@@ -2,7 +2,10 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isTauri } from '@tauri-apps/api/core'
 import { save as saveDialog, ask as askDialog } from '@tauri-apps/plugin-dialog'
-import { pickWorkdir, restoreWorkdir, readProjet, writeProjet, readFacteursCustom, writeFacteursCustom, pickLocalJsonFile, saveExportBytes, readProjetStamp, readFacteursCustomStamp, hasExternalChange, saveConflictCopy } from './lib/store'
+import { pickWorkdir, restoreWorkdir, readProjet, writeProjet, readFacteursCustom, writeFacteursCustom, pickLocalJsonFile, saveExportBytes, readProjetStamp, readFacteursCustomStamp, hasExternalChange, saveConflictCopy, getPosteNom, setPosteNom, getPosteId, writePresence, removePresence, listPresences } from './lib/store'
+import { stampLignes, autresPresents, PRESENCE_REFRESH_MS, PRESENCE_READ_MS } from './lib/equipe'
+import { defaultAnnee } from './data/referentiel'
+import NomPosteDialog from './components/NomPosteDialog'
 import { useAutoSave } from './hooks/useAutoSave'
 import SaveIndicator from './components/SaveIndicator'
 import Header from './components/Header'
@@ -38,11 +41,21 @@ function App() {
   const [workdir, setWorkdir] = useState(null)
   const [booting, setBooting] = useState(true)
   const [bootError, setBootError] = useState(null)
+  // Nom de la personne sur ce poste (réglage local). null = jamais demandé.
+  const [posteNom, setPosteNomState] = useState(null)
+  const [posteId, setPosteId] = useState(null)
+  const [nomDialogOpen, setNomDialogOpen] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     async function boot() {
       try {
+        const [nom, id] = await Promise.all([getPosteNom(), getPosteId()])
+        if (!cancelled) {
+          setPosteNomState(nom)
+          setPosteId(id)
+          if (nom === null) setNomDialogOpen(true)
+        }
         const selectedWorkdir = await restoreWorkdir()
         if (!cancelled) setWorkdir(selectedWorkdir)
       } catch (error) {
@@ -55,6 +68,25 @@ function App() {
     return () => { cancelled = true }
   }, [])
 
+  async function handleSaveNom(nom) {
+    try {
+      setPosteNomState(await setPosteNom(nom))
+    } catch (error) {
+      console.error('Impossible d’enregistrer le nom du poste :', error)
+      setPosteNomState(String(nom || '').trim())
+    }
+    setNomDialogOpen(false)
+  }
+
+  const nomDialog = nomDialogOpen && (
+    <NomPosteDialog
+      initial={posteNom || ''}
+      firstTime={posteNom === null}
+      onSave={handleSaveNom}
+      onCancel={() => (posteNom === null ? handleSaveNom('') : setNomDialogOpen(false))}
+    />
+  )
+
   if (showLegal) return <MentionsLegales onBack={() => setShowLegal(false)} />
   if (booting) {
     return (
@@ -66,20 +98,36 @@ function App() {
       </div>
     )
   }
-  if (bootError) {
-    return <WorkdirSelector onSelected={setWorkdir} onShowLegal={() => setShowLegal(true)} />
+  if (bootError || !workdir) {
+    return (
+      <>
+        <WorkdirSelector onSelected={setWorkdir} onShowLegal={() => setShowLegal(true)} />
+        {nomDialog}
+      </>
+    )
   }
-  if (!workdir) return <WorkdirSelector onSelected={setWorkdir} onShowLegal={() => setShowLegal(true)} />
   async function handleChangeWorkdir() {
     const selected = await pickWorkdir()
     if (selected) setWorkdir(selected)
   }
-  return <AppContent workdir={workdir} onChangeWorkdir={handleChangeWorkdir} onShowLegal={() => setShowLegal(true)} />
+  return (
+    <>
+      <AppContent
+        workdir={workdir}
+        onChangeWorkdir={handleChangeWorkdir}
+        onShowLegal={() => setShowLegal(true)}
+        posteNom={posteNom || ''}
+        posteId={posteId}
+        onEditNom={() => setNomDialogOpen(true)}
+      />
+      {nomDialog}
+    </>
+  )
 }
 
 const PROJET_INITIAL = {
   nom: '', naf: '', effectif: 0, ca: 0, surface: 0,
-  annee: '2025', perimetre: 'controle_operationnel', ville: '', secteur: '',
+  annee: defaultAnnee(), perimetre: 'controle_operationnel', ville: '', secteur: '',
   sites: [],
 }
 
@@ -101,7 +149,11 @@ function serializeFacteurs({ facteurs, archivedCatalogIds }) {
   return JSON.stringify({ facteurs, archivedCatalogIds })
 }
 
-function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
+function fileName(path) {
+  return String(path || '').split(/[\\/]/).pop()
+}
+
+function AppContent({ workdir, onChangeWorkdir, onShowLegal, posteNom = '', posteId = null, onEditNom }) {
   const [currentView, setCurrentView] = useState('collecte-energie')
   const [projetPath, setProjetPath] = useState(null)
   const [dataLoading, setDataLoading] = useState(false)
@@ -111,6 +163,20 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
   const [projet, setProjet] = useState(PROJET_INITIAL)
 
   const [lignes, setLignes] = useState([])
+  // Les modifications faites par l'utilisateur passent par setLignesSignees,
+  // qui note l'auteur et la date des lignes réellement créées ou modifiées.
+  // Le chargement et le recalcul utilisent setLignes : ils ne signent rien.
+  const posteNomRef = useRef(posteNom)
+  useEffect(() => { posteNomRef.current = posteNom }, [posteNom])
+  const setLignesSignees = useCallback(updater => {
+    setLignes(previous => {
+      const next = typeof updater === 'function' ? updater(previous) : updater
+      return stampLignes(previous, next, { auteur: posteNomRef.current })
+    })
+  }, [])
+  // Autres postes qui ont ce bilan ouvert : { bilan, noms }.
+  const [presence, setPresence] = useState({ bilan: null, noms: [] })
+  const presenceRef = useRef(null)
   const [facteursState, setFacteursState] = useState({ facteurs: [], archivedCatalogIds: [] })
   const [sectionsStatus, setSectionsStatus] = useState({})
   const [sectionsAssignees, setSectionsAssignees] = useState({})
@@ -148,6 +214,67 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
         : updater,
     }))
   }, [])
+
+  function resetProjetState() {
+    setProjet(PROJET_INITIAL)
+    setLignes([])
+    setSectionsStatus({})
+    setSectionsAssignees({})
+  }
+
+  function handleBackToList() {
+    projetSyncedRef.current = null
+    setExternalChange(false)
+    setSyncNotice(null)
+    setProjetPath(null)
+    setCurrentView('collecte-energie')
+    resetProjetState()
+  }
+
+  // Auto-save projet
+  const saveProjetFn = useCallback(async () => {
+    if (!projetPath || projetSyncedRef.current === null) return
+    const snapshot = serializeProjet({ projet, lignes, sectionsStatus, sectionsAssignees })
+    // Rien à écrire : ouvrir ou consulter un bilan ne doit pas toucher au fichier.
+    if (snapshot === projetSyncedRef.current) return
+    savingRef.current++
+    try {
+      const written = await writeProjet(projetPath, {
+        projet,
+        lignes,
+        sectionsStatus,
+        sectionsAssignees,
+        factorsVersion: FACTORS_VERSION,
+      }, { expectedUpdatedAt: projetStampRef.current })
+      projetStampRef.current = written.updatedAt
+      projetSyncedRef.current = snapshot
+    } catch (error) {
+      if (error.code === 'EXTERNAL_CHANGE') setExternalChange(true)
+      throw error
+    } finally {
+      savingRef.current--
+    }
+  }, [projetPath, projet, lignes, sectionsStatus, sectionsAssignees])
+  const projectData = { projet, lignes, sectionsStatus, sectionsAssignees }
+  const { saveStatus: projetSaveStatus, retry: retryProjet, flush: flushProjet, clearError: clearProjetError } = useAutoSave(saveProjetFn, projectData)
+
+  // Auto-save facteurs custom
+  const saveFcFn = useCallback(async () => {
+    if (!workdir || fcSyncedRef.current === null) return
+    const snapshot = serializeFacteurs(facteursState)
+    if (snapshot === fcSyncedRef.current) return
+    savingRef.current++
+    try {
+      fcStampRef.current = await writeFacteursCustom(workdir, facteursState, { expectedUpdatedAt: fcStampRef.current })
+      fcSyncedRef.current = snapshot
+    } catch (error) {
+      if (error.code === 'EXTERNAL_CHANGE') setExternalChange(true)
+      throw error
+    } finally {
+      savingRef.current--
+    }
+  }, [workdir, facteursState])
+  const { saveStatus: fcSaveStatus, retry: retryFc, flush: flushFacteurs, clearError: clearFcError } = useAutoSave(saveFcFn, facteursState)
 
   // Chargement du projet sélectionné depuis un fichier JSON local.
   useEffect(() => {
@@ -207,6 +334,9 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
         } else {
           setFactorNotice(null)
         }
+        // Le contenu affiché est maintenant celui du disque.
+        clearProjetError()
+        clearFcError()
       } catch (err) {
         if (cancelled) return
         console.error('Erreur chargement projet:', err)
@@ -216,69 +346,44 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
     }
     load()
     return () => { cancelled = true }
-  }, [projetPath, workdir, loadRetry])
+  }, [projetPath, workdir, loadRetry, clearProjetError, clearFcError])
 
 
-  function resetProjetState() {
-    setProjet(PROJET_INITIAL)
-    setLignes([])
-    setSectionsStatus({})
-    setSectionsAssignees({})
-  }
-
-  function handleBackToList() {
-    projetSyncedRef.current = null
-    setExternalChange(false)
-    setSyncNotice(null)
-    setProjetPath(null)
-    setCurrentView('collecte-energie')
-    resetProjetState()
-  }
-
-  // Auto-save projet
-  const saveProjetFn = useCallback(async () => {
-    if (!projetPath || projetSyncedRef.current === null) return
-    const snapshot = serializeProjet({ projet, lignes, sectionsStatus, sectionsAssignees })
-    // Rien à écrire : ouvrir ou consulter un bilan ne doit pas toucher au fichier.
-    if (snapshot === projetSyncedRef.current) return
-    savingRef.current++
-    try {
-      const written = await writeProjet(projetPath, {
-        projet,
-        lignes,
-        sectionsStatus,
-        sectionsAssignees,
-        factorsVersion: FACTORS_VERSION,
-      }, { expectedUpdatedAt: projetStampRef.current })
-      projetStampRef.current = written.updatedAt
-      projetSyncedRef.current = snapshot
-    } catch (error) {
-      if (error.code === 'EXTERNAL_CHANGE') setExternalChange(true)
-      throw error
-    } finally {
-      savingRef.current--
+  // Présence : ce poste signale qu'il a le bilan ouvert (son propre fichier
+  // dans presence/) et lit les fichiers des autres. Indicatif, jamais bloquant.
+  useEffect(() => {
+    if (!projetPath || !posteId) return undefined
+    const bilan = fileName(projetPath)
+    let cancelled = false
+    presenceRef.current = { workdir, posteId }
+    const publish = () => writePresence(workdir, { posteId, nom: posteNom, bilan })
+      .catch(error => console.warn('Présence non publiée :', error))
+    const refresh = async () => {
+      try {
+        const entries = await listPresences(workdir)
+        if (!cancelled) setPresence({ bilan, noms: autresPresents(entries, { bilan, posteId, now: Date.now() }) })
+      } catch {
+        // Dossier momentanément inaccessible : on réessaiera.
+      }
     }
-  }, [projetPath, projet, lignes, sectionsStatus, sectionsAssignees])
-  const projectData = { projet, lignes, sectionsStatus, sectionsAssignees }
-  const { saveStatus: projetSaveStatus, retry: retryProjet, flush: flushProjet } = useAutoSave(saveProjetFn, projectData)
-
-  // Auto-save facteurs custom
-  const saveFcFn = useCallback(async () => {
-    if (!workdir || fcSyncedRef.current === null) return
-    const snapshot = serializeFacteurs(facteursState)
-    if (snapshot === fcSyncedRef.current) return
-    savingRef.current++
-    try {
-      fcStampRef.current = await writeFacteursCustom(workdir, facteursState, { expectedUpdatedAt: fcStampRef.current })
-      fcSyncedRef.current = snapshot
-    } catch (error) {
-      if (error.code === 'EXTERNAL_CHANGE') setExternalChange(true)
-      throw error
-    } finally {
-      savingRef.current--
+    publish()
+    refresh()
+    const publishTimer = setInterval(publish, PRESENCE_REFRESH_MS)
+    const readTimer = setInterval(refresh, PRESENCE_READ_MS)
+    const leave = () => { removePresence(workdir, posteId).catch(() => {}) }
+    window.addEventListener('focus', refresh)
+    window.addEventListener('pagehide', leave)
+    return () => {
+      cancelled = true
+      clearInterval(publishTimer)
+      clearInterval(readTimer)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('pagehide', leave)
+      presenceRef.current = null
+      leave()
     }
-  }, [workdir, facteursState])
-  const { saveStatus: fcSaveStatus, retry: retryFc, flush: flushFacteurs } = useAutoSave(saveFcFn, facteursState)
+  }, [projetPath, workdir, posteId, posteNom])
+  const autresPostes = presence.bilan === fileName(projetPath) ? presence.noms : []
 
   useEffect(() => {
     latestRef.current = { projet, lignes, sectionsStatus, sectionsAssignees, facteursState }
@@ -356,6 +461,8 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
       closing = true
       try {
         const [projetSaved, facteursSaved] = await Promise.all([flushProjet(), flushFacteurs()])
+        const present = presenceRef.current
+        if (present) await removePresence(present.workdir, present.posteId).catch(() => {})
         if (projetSaved && facteursSaved) {
           await currentWindow.destroy()
           return
@@ -512,13 +619,13 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
       return
     }
 
-    setLignes(previous => [...previous, ...result.lignes])
+    setLignesSignees(previous => [...previous, ...result.lignes])
     setLlmReview(null)
     setLlmNotice({
       type: 'success',
       text: `${result.lignes.length} ligne(s) acceptée(s) ajoutée(s) après revue humaine.`,
     })
-  }, [llmReview, projet, sectionsStatus, facteursCustom, archivedCatalogIds])
+  }, [llmReview, projet, sectionsStatus, facteursCustom, archivedCatalogIds, setLignesSignees])
 
   const collecteGroup = collecteGroupsMap[currentView] || null
   const showSidebar = !!collecteGroup
@@ -531,7 +638,7 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
       effectif: 28,
       ca: 3500,
       surface: 450,
-      annee: '2025',
+      annee: defaultAnnee(),
       perimetre: 'controle_operationnel',
       ville: 'Lyon',
       secteur: 'transport_routier',
@@ -591,7 +698,7 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
       }
     })
 
-    setLignes(newLignes)
+    setLignesSignees(newLignes)
 
     const newStatus = {}
     const touchedPostes = new Set(validDemoData.map(d => d.posteId))
@@ -664,6 +771,9 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
         onBackToList={handleBackToList}
         onShowLegal={onShowLegal}
         onChangeWorkdir={onChangeWorkdir}
+        posteNom={posteNom}
+        onEditNom={onEditNom}
+        autresPostes={autresPostes}
       />
       {showSidebar && <Sidebar currentView={currentView} setCurrentView={setCurrentView} projet={projet} />}
 
@@ -747,14 +857,14 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
         ) : (
           <>
             {currentView === 'projet' && (
-              <ProjetForm projet={projet} setProjet={setProjet} onDemoFill={handleDemoFill} onReset={resetProjetState} lignes={lignes} setLignes={setLignes} />
+              <ProjetForm projet={projet} setProjet={setProjet} onDemoFill={handleDemoFill} onReset={resetProjetState} lignes={lignes} setLignes={setLignesSignees} />
             )}
             {collecteGroup && (
               <CollecteForm
                 collecteGroup={collecteGroup}
                 currentView={currentView}
                 lignes={lignes}
-                setLignes={setLignes}
+                setLignes={setLignesSignees}
                 facteursCustom={facteursCustom}
                 archivedCatalogIds={archivedCatalogIds}
                 sectionsStatus={sectionsStatus}

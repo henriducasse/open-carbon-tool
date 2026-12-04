@@ -67,11 +67,18 @@ export function useAutoSave(saveFn, data, delay = 800) {
     }
   }, [data, delay, doSave])
 
+  // Après un rechargement depuis le disque, l'état en mémoire est celui du
+  // fichier : une erreur d'écriture antérieure n'a plus d'objet.
+  const clearError = useCallback(() => {
+    retryCountRef.current = 0
+    setSaveStatus(status => (status === 'error' ? 'saved' : status))
+  }, [])
+
   const flush = useCallback(async () => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current)
     retryCountRef.current = 0
     return doSave()
   }, [doSave])
 
-  return { saveStatus, retry, flush }
+  return { saveStatus, retry, flush, clearError }
 }

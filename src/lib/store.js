@@ -13,11 +13,18 @@ import {
   writeTextFile,
 } from '@tauri-apps/plugin-fs'
 
+import { FACTORS_VERSION, defaultAnnee } from '../data/referentiel'
+import { AUTEUR_FIELDS, PRESENCE_DIR, nomFichierPresence } from './equipe'
+
+export { FACTORS_VERSION }
 export const CURRENT_SCHEMA_VERSION = 1
 export const APP_ID = 'open-carbon-tool'
-export const FACTORS_VERSION = 'ademe-base-empreinte-23.6'
 
 const WORKDIR_KEY = 'workdir'
+// Réglages propres au poste : jamais écrits dans le dossier partagé.
+const POSTE_NOM_KEY = 'posteNom'
+const POSTE_ID_KEY = 'posteId'
+const BROWSER_SETTING_PREFIX = 'open-carbon-tool.'
 const BROWSER_FILES_KEY = 'open-carbon-tool.files'
 const settingsPromise = isTauri()
   ? load('settings.json', { defaults: {}, autoSave: 150 })
@@ -132,7 +139,7 @@ function normalizeProjet(raw = {}) {
     effectif: toNumber(raw.effectif),
     ca: toNumber(raw.ca),
     surface: toNumber(raw.surface),
-    annee: String(raw.annee || '2025'),
+    annee: String(raw.annee || defaultAnnee()),
     perimetre: raw.perimetre || 'controle_operationnel',
     ville: raw.ville || '',
     secteur: raw.secteur || '',
@@ -156,6 +163,10 @@ function normalizeLigne(raw = {}) {
     provenance: raw.provenance && typeof raw.provenance === 'object' ? raw.provenance : null,
     resultat: raw.resultat || null,
     site: raw.site || null,
+    // Auteur et date : facultatifs, absents des anciens fichiers et laissés absents.
+    ...Object.fromEntries(AUTEUR_FIELDS
+      .filter(field => typeof raw[field] === 'string' && raw[field] !== '')
+      .map(field => [field, raw[field]])),
   }
 }
 
@@ -305,6 +316,74 @@ export async function setWorkdir(path) {
   return path
 }
 
+// --- Réglages du poste ------------------------------------------------------
+// En mode navigateur, le nom et l'identifiant du poste vivent d'abord dans
+// sessionStorage : chaque onglet compte comme un poste, ce qui permet de jouer
+// à deux dans le même navigateur. localStorage ne sert qu'à proposer le
+// dernier nom saisi dans un nouvel onglet.
+
+function sessionStore() {
+  try {
+    return globalThis.sessionStorage || null
+  } catch {
+    return null
+  }
+}
+
+async function readSetting(key) {
+  if (isNative()) {
+    const value = await (await settingsPromise)?.get(key)
+    return value === undefined ? null : value
+  }
+  const session = sessionStore()
+  const fromSession = session?.getItem(BROWSER_SETTING_PREFIX + key)
+  if (fromSession !== null && fromSession !== undefined) return fromSession
+  return localStorage.getItem(BROWSER_SETTING_PREFIX + key)
+}
+
+async function writeSetting(key, value, { tabOnly = false } = {}) {
+  if (isNative()) {
+    const settings = await settingsPromise
+    await settings.set(key, value)
+    await settings.save()
+    return
+  }
+  sessionStore()?.setItem(BROWSER_SETTING_PREFIX + key, value)
+  if (!tabOnly) localStorage.setItem(BROWSER_SETTING_PREFIX + key, value)
+}
+
+// null : jamais demandé ; '' : l'utilisateur a préféré ne pas le donner.
+export async function getPosteNom() {
+  try {
+    const value = await readSetting(POSTE_NOM_KEY)
+    return typeof value === 'string' ? value : null
+  } catch {
+    return null
+  }
+}
+
+export async function setPosteNom(nom) {
+  const value = String(nom ?? '').trim().slice(0, 60)
+  await writeSetting(POSTE_NOM_KEY, value)
+  return value
+}
+
+// Identifiant stable du poste, utilisé pour nommer son fichier de présence.
+export async function getPosteId() {
+  const key = POSTE_ID_KEY
+  try {
+    const existing = isNative()
+      ? await readSetting(key)
+      : sessionStore()?.getItem(BROWSER_SETTING_PREFIX + key)
+    if (typeof existing === 'string' && existing) return existing
+    const created = uuid()
+    await writeSetting(key, created, { tabOnly: true })
+    return created
+  } catch {
+    return uuid()
+  }
+}
+
 export async function pickWorkdir() {
   const selected = await open({
     directory: true,
@@ -334,7 +413,9 @@ export async function listProjets(workdir) {
     entries = (await readDir(workdir)).filter(entry => entry.isFile && entry.name.endsWith('.ocbilan.json'))
   } else {
     entries = Object.keys(browserFiles())
-      .filter(path => path.startsWith(`${workdir}/`) && path.endsWith('.ocbilan.json'))
+      // Uniquement la racine du dossier : ni conflits/, ni presence/, ni .corbeille/.
+      .filter(path => path.startsWith(`${workdir}/`) && !path.slice(workdir.length + 1).includes('/'))
+      .filter(path => path.endsWith('.ocbilan.json'))
       .map(path => ({ name: path.split('/').pop(), isFile: true }))
   }
 
@@ -402,7 +483,7 @@ export async function createProjet(workdir) {
       effectif: 0,
       ca: 0,
       surface: 0,
-      annee: '2025',
+      annee: defaultAnnee(),
       perimetre: 'controle_operationnel',
       ville: '',
       secteur: '',
@@ -466,6 +547,70 @@ export async function importProjet(workdir, sourcePath) {
   const imported = cloneData(await readData(sourcePath))
   const destination = await uniqueProjectPath(workdir, imported.projet)
   return writeProjet(destination, imported)
+}
+
+// --- Présence ---------------------------------------------------------------
+// Un petit fichier par poste dans presence/ : un seul auteur par fichier, donc
+// pas de conflit de synchronisation. Purement indicatif.
+
+async function presencePath(workdir, posteId) {
+  return pathFor(await pathFor(workdir, PRESENCE_DIR), nomFichierPresence(posteId))
+}
+
+export async function writePresence(workdir, { posteId, nom = '', bilan }) {
+  const dir = await pathFor(workdir, PRESENCE_DIR)
+  await ensureDirectory(dir)
+  const data = {
+    app: APP_ID,
+    posteId,
+    nom: nom || '',
+    bilan,
+    vuLe: new Date().toISOString(),
+  }
+  await writeData(await presencePath(workdir, posteId), data)
+  return data
+}
+
+// En mode navigateur la suppression est synchrone, pour pouvoir être appelée
+// pendant la fermeture de l'onglet (pagehide).
+export function removePresence(workdir, posteId) {
+  if (!isNative()) {
+    const files = browserFiles()
+    const path = browserPath(browserPath(workdir, PRESENCE_DIR), nomFichierPresence(posteId))
+    if (path in files) {
+      delete files[path]
+      saveBrowserFiles(files)
+    }
+    return Promise.resolve()
+  }
+  return (async () => {
+    const path = await presencePath(workdir, posteId)
+    if (await exists(path)) await remove(path)
+  })()
+}
+
+export async function listPresences(workdir) {
+  const dir = await pathFor(workdir, PRESENCE_DIR)
+  let paths
+  if (isNative()) {
+    if (!(await exists(dir))) return []
+    const entries = await readDir(dir)
+    paths = await Promise.all(entries
+      .filter(entry => entry.isFile && entry.name.endsWith('.json'))
+      .map(entry => pathFor(dir, entry.name)))
+  } else {
+    paths = Object.keys(browserFiles())
+      .filter(path => path.startsWith(`${dir}/`) && path.endsWith('.json'))
+  }
+  const entries = await Promise.all(paths.map(async path => {
+    try {
+      return JSON.parse(await readText(path))
+    } catch {
+      // Fichier en cours de synchronisation : ignoré jusqu'au prochain passage.
+      return null
+    }
+  }))
+  return entries.filter(Boolean)
 }
 
 export async function readAllProjets(workdir) {

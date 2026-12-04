@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
 import { agregerScope2Dual, agregerCO2Biogenique } from './calculEngine'
 import { formatNombre } from './formatEmission'
+import { FACTORS_LABEL } from '../data/referentiel'
 
 // Palette de la charte graphique MTL (brand/charte.md)
 const COLORS = {
@@ -427,7 +428,7 @@ export function genererRapportPDF(projet, lignes, resultats, categories, topPost
     ['Année de référence', String(projet.annee || '2025')],
     ['Gaz couverts', 'CO2, CH4, N2O, HFC, PFC, SF6, NF3'],
     ['PRG', 'AR5 (GIEC, 100 ans)'],
-    ['Base FE', 'Base Carbone ADEME 2024'],
+    ['Base FE', FACTORS_LABEL],
     ['Unité', 'tCO2e (tonne d\'équivalent CO2)'],
   ]
 

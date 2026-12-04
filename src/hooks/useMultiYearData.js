@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from 'react'
 import { readAllProjets } from '../lib/store'
-import { computeYearSnapshot } from '../utils/calculEngine'
+import { computeYearSnapshot, regrouperParAnnee } from '../utils/calculEngine'
 
 export function useMultiYearData(workdir, currentProjetPath, currentProjet, currentLignes, enabled) {
   const [otherProjets, setOtherProjets] = useState([])
@@ -23,33 +23,24 @@ export function useMultiYearData(workdir, currentProjetPath, currentProjet, curr
     return () => { cancelled = true }
   }, [enabled, workdir, currentProjetPath])
 
-  const snapshots = useMemo(() => {
-    if (!enabled) return []
+  const { snapshots, doublons } = useMemo(() => {
+    if (!enabled) return { snapshots: [], doublons: [] }
 
-    // Current project snapshot
-    const currentSnapshot = computeYearSnapshot(
-      { ...currentProjet, id: currentProjetPath },
-      currentLignes,
-    )
-
-    // Other projects snapshots
-    const otherSnapshots = otherProjets.map(proj => {
-      return computeYearSnapshot({ ...proj.projet, id: proj.path }, proj.lignes)
-    })
-
-    // Un projet sans année de référence ne peut pas être placé sur l'axe temporel
-    const all = [currentSnapshot, ...otherSnapshots].filter(s => s.annee)
-
-    // Deduplicate by year (keep most recent projet per year)
-    const byYear = {}
-    for (const s of all) {
-      if (!byYear[s.annee] || s.projetId === currentProjetPath) {
-        byYear[s.annee] = s
-      }
+    const currentSnapshot = {
+      ...computeYearSnapshot({ ...currentProjet, id: currentProjetPath }, currentLignes),
+      nom: currentProjet?.nom || '',
+      fichier: currentProjetPath?.split(/[\\/]/).pop() || '',
     }
+    const otherSnapshots = otherProjets.map(proj => ({
+      ...computeYearSnapshot({ ...proj.projet, id: proj.path }, proj.lignes),
+      nom: proj.projet?.nom || '',
+      fichier: proj.name || '',
+    }))
 
-    return Object.values(byYear).sort((a, b) => a.annee.localeCompare(b.annee))
+    // Un projet sans année de référence ne peut pas être placé sur l'axe
+    // temporel ; deux bilans de la même année sont signalés, pas fusionnés.
+    return regrouperParAnnee([currentSnapshot, ...otherSnapshots], currentProjetPath)
   }, [enabled, currentProjet, currentProjetPath, currentLignes, otherProjets])
 
-  return { snapshots, loading }
+  return { snapshots, doublons, loading }
 }

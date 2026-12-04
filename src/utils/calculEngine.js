@@ -150,6 +150,30 @@ export function computeYearSnapshot(projet, lignes) {
   }
 }
 
+// Un point par année pour l'analyse multi-années. S'il existe plusieurs
+// bilans pour une même année, on garde le bilan ouvert, sinon le premier
+// fourni (le plus récemment modifié), et on renvoie les autres dans
+// `doublons` pour que l'interface le dise au lieu de les masquer.
+export function regrouperParAnnee(snapshots, currentId) {
+  const byYear = new Map()
+  for (const snapshot of snapshots) {
+    if (!snapshot.annee) continue
+    const group = byYear.get(snapshot.annee) || []
+    group.push(snapshot)
+    byYear.set(snapshot.annee, group)
+  }
+  const retenus = []
+  const doublons = []
+  for (const [annee, group] of byYear) {
+    const retenu = group.find(s => s.projetId === currentId) || group[0]
+    retenus.push(retenu)
+    const ecartes = group.filter(s => s !== retenu)
+    if (ecartes.length > 0) doublons.push({ annee, retenu, ecartes })
+  }
+  const parAnnee = (a, b) => String(a.annee).localeCompare(String(b.annee))
+  return { snapshots: retenus.sort(parAnnee), doublons: doublons.sort(parAnnee) }
+}
+
 // Agrégation par catégorie GHG Protocol (total = combustion + amont)
 export function agregerParCategorie(lignes) {
   const categories = {}
@@ -178,15 +202,18 @@ export function getTopPostes(lignes, n = 5) {
 export function controlerCoherence(projet, lignes) {
   const alertes = []
   const totaux = agregerParScope(lignes)
-  const effectif = projet.effectif || 1
+  const effectif = Number(projet.effectif)
 
-  // Ratio émissions/salarié
-  const ratioSalarie = totaux.total / effectif
-  if (ratioSalarie > 0 && ratioSalarie < 1) {
-    alertes.push({ type: 'warning', message: `Ratio très faible : ${ratioSalarie.toFixed(1)} tCO₂e/salarié (attendu : 1-50)` })
-  }
-  if (ratioSalarie > 50) {
-    alertes.push({ type: 'warning', message: `Ratio très élevé : ${ratioSalarie.toFixed(1)} tCO₂e/salarié (attendu : 1-50 hors industrie lourde)` })
+  // Ratio émissions/salarié : seulement si l'effectif est renseigné. Diviser
+  // par 1 faute d'effectif produirait une alerte trompeuse.
+  if (Number.isFinite(effectif) && effectif > 0) {
+    const ratioSalarie = totaux.total / effectif
+    if (ratioSalarie > 0 && ratioSalarie < 1) {
+      alertes.push({ type: 'warning', message: `Ratio très faible : ${ratioSalarie.toFixed(1)} tCO₂e/salarié (attendu : 1-50)` })
+    }
+    if (ratioSalarie > 50) {
+      alertes.push({ type: 'warning', message: `Ratio très élevé : ${ratioSalarie.toFixed(1)} tCO₂e/salarié (attendu : 1-50 hors industrie lourde)` })
+    }
   }
 
   // Catégories matérielles non renseignées

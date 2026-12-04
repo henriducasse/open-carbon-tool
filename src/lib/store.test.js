@@ -232,6 +232,11 @@ describe('auteur des lignes dans le fichier', () => {
       expect(ligne).not.toHaveProperty(field)
     }
   })
+
+  it('met par défaut l’année précédente, plus 2025 en dur', () => {
+    const attendu = String(new Date().getFullYear() - 1)
+    expect(migrateProjetFile({ projet: { nom: 'Acme' } }).projet.annee).toBe(attendu)
+  })
 })
 
 describe('présence et réglages du poste (mode navigateur)', () => {

@@ -4,6 +4,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import emissionFactors, { getAllFactors } from '../data/emissionFactors'
 import emissionFactorSources from '../data/emissionFactorSources'
 import { splitArchivedFactors } from '../utils/factorFiltering'
+import { FACTORS_LABEL } from '../data/referentiel'
 
 const categoryLabels = {
   combustion_fixe: 'Combustion fixe (Scope 1)',
@@ -257,7 +258,7 @@ export default function FacteursPanel({
           <span className="material-symbols-outlined mb-4 block">info</span>
           <h4 className="font-headline font-bold text-xs uppercase mb-2">À propos</h4>
           <p className="text-xs opacity-80 leading-relaxed">
-            Les facteurs ADEME proviennent de la Base Carbone 2024. Vous pouvez ajouter vos propres facteurs pour des cas spécifiques (fournisseur, ACV interne, etc.).
+            Les facteurs ADEME proviennent de la {FACTORS_LABEL}. Vous pouvez ajouter vos propres facteurs pour des cas spécifiques (fournisseur, ACV interne, etc.).
           </p>
         </div>
       </div>
@@ -444,7 +445,7 @@ export default function FacteursPanel({
         <section>
           <div className="flex items-center justify-between mb-6">
             <h2 className="font-headline text-xl font-bold text-primary uppercase tracking-tight">
-              Base Carbone ADEME 2024
+              {FACTORS_LABEL}
             </h2>
             <span className="text-xs text-secondary">{activeADEME} actifs / {totalADEME} facteurs</span>
           </div>

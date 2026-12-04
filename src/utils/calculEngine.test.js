@@ -5,6 +5,8 @@ import {
   agregerScope2Dual,
   calculerEmission,
   computeYearSnapshot,
+  controlerCoherence,
+  regrouperParAnnee,
 } from './calculEngine'
 import { getAllFactors, getFactorById } from '../data/emissionFactors'
 import { getSelectableFactorsForLine, splitArchivedFactors } from './factorFiltering'
@@ -378,5 +380,52 @@ describe('archivage et avertissements de facteurs', () => {
       nextTotal: fallbackResult.total_t,
       warnings,
     })).toContain('FE retiré de la version courante')
+  })
+})
+
+describe('controlerCoherence — effectif', () => {
+  const lignesTotal = total => [{ scope: 1, categorie_bc: 'x', precision: 'P2', resultat: { emission_t: total, amont_t: 0, total_t: total } }]
+  const ratioAlertes = alertes => alertes.filter(a => a.message.includes('salarié'))
+
+  it('ne calcule aucun ratio par salarié quand l’effectif est vide', () => {
+    for (const effectif of [0, '', null, undefined]) {
+      const { alertes } = controlerCoherence({ effectif }, lignesTotal(500))
+      expect(ratioAlertes(alertes)).toEqual([])
+    }
+  })
+
+  it('signale toujours un ratio anormal quand l’effectif est renseigné', () => {
+    const { alertes } = controlerCoherence({ effectif: 2 }, lignesTotal(500))
+    expect(ratioAlertes(alertes)).toHaveLength(1)
+    expect(ratioAlertes(alertes)[0].message).toContain('250.0')
+  })
+})
+
+describe('regrouperParAnnee', () => {
+  const snap = (projetId, annee) => ({ projetId, annee, total: 1 })
+
+  it('garde un bilan par année et signale les autres', () => {
+    const { snapshots, doublons } = regrouperParAnnee([
+      snap('courant', '2024'),
+      snap('recent', '2025'),
+      snap('ancien-2025', '2025'),
+      snap('autre-2024', '2024'),
+      snap('sans-annee', null),
+    ], 'courant')
+    expect(snapshots.map(s => s.projetId)).toEqual(['courant', 'recent'])
+    expect(doublons.map(d => [d.annee, d.retenu.projetId, d.ecartes.map(s => s.projetId)])).toEqual([
+      ['2024', 'courant', ['autre-2024']],
+      ['2025', 'recent', ['ancien-2025']],
+    ])
+  })
+
+  it('préfère le bilan ouvert même s’il n’est pas le premier', () => {
+    const { snapshots, doublons } = regrouperParAnnee([snap('a', '2025'), snap('courant', '2025')], 'courant')
+    expect(snapshots.map(s => s.projetId)).toEqual(['courant'])
+    expect(doublons[0].ecartes.map(s => s.projetId)).toEqual(['a'])
+  })
+
+  it('ne signale rien sans doublon', () => {
+    expect(regrouperParAnnee([snap('a', '2024'), snap('b', '2025')], 'a').doublons).toEqual([])
   })
 })

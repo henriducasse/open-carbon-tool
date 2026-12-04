@@ -1,4 +1,5 @@
 import * as XLSX from 'xlsx'
+import { FACTORS_LABEL } from '../data/referentiel'
 
 function dateCellule(iso) {
   if (!iso) return ''
@@ -88,7 +89,7 @@ export function genererRapportExcel(projet, lignes, resultats, categories, topPo
     ['Référentiels'],
     ['Bilan Carbone® V9 (ABC)'],
     ['GHG Protocol Corporate Standard'],
-    ['Base Carbone ADEME 2024'],
+    [FACTORS_LABEL],
     [],
     ['Périmètre organisationnel', projet.perimetre || 'Contrôle opérationnel'],
     ['PRG utilisés', 'AR5 (IPCC 2013)'],

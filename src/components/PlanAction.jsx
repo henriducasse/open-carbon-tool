@@ -88,7 +88,8 @@ export default function PlanAction({ projet, lignes }) {
           actions.push({
             ...a,
             poste: ligne.categorie_ghg,
-            emission: ligne.resultat.emission_t,
+            // Total amont compris, comme le classement des postes (getTopPostes).
+            emission: ligne.resultat.total_t,
           })
         }
       })

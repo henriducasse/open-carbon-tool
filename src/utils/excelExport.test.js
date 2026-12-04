@@ -38,6 +38,9 @@ describe('genererRapportExcel', () => {
     const donnees = XLSX.utils.sheet_to_json(wb.Sheets['Données'], { header: 1 })
     expect(donnees[1][0]).toBe('combustion_fixe')
     expect(donnees[1][11]).toBe(20.655)
+
+    const methodo = XLSX.utils.sheet_to_json(wb.Sheets['Méthodologie'], { header: 1 })
+    expect(methodo.flat()).toContain('Base Empreinte ADEME v23.6')
   })
 
   it('ajoute les colonnes auteur et date, vides pour une ligne sans auteur', () => {

@@ -13,7 +13,7 @@ import {
   writeTextFile,
 } from '@tauri-apps/plugin-fs'
 
-import { FACTORS_VERSION } from '../data/referentiel'
+import { FACTORS_VERSION, defaultAnnee } from '../data/referentiel'
 import { AUTEUR_FIELDS, PRESENCE_DIR, nomFichierPresence } from './equipe'
 
 export { FACTORS_VERSION }
@@ -139,7 +139,7 @@ function normalizeProjet(raw = {}) {
     effectif: toNumber(raw.effectif),
     ca: toNumber(raw.ca),
     surface: toNumber(raw.surface),
-    annee: String(raw.annee || '2025'),
+    annee: String(raw.annee || defaultAnnee()),
     perimetre: raw.perimetre || 'controle_operationnel',
     ville: raw.ville || '',
     secteur: raw.secteur || '',
@@ -483,7 +483,7 @@ export async function createProjet(workdir) {
       effectif: 0,
       ca: 0,
       surface: 0,
-      annee: '2025',
+      annee: defaultAnnee(),
       perimetre: 'controle_operationnel',
       ville: '',
       secteur: '',

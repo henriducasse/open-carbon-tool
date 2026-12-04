@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { isTauri } from '@tauri-apps/api/core'
 import { confirm as confirmDialog } from '@tauri-apps/plugin-dialog'
+import { FACTORS_LABEL, anneesProposees, defaultAnnee } from '../data/referentiel'
 
 // window.confirm n'est pas supporté par toutes les webviews Tauri (wry) :
 // passer par le dialogue natif dans l'app de bureau.
@@ -239,13 +240,13 @@ export default function ProjetForm({ projet, setProjet, onDemoFill, onReset, lig
                   Année de référence *
                 </label>
                 <select
-                  value={projet.annee || '2025'}
+                  value={projet.annee || defaultAnnee()}
                   onChange={e => handleChange('annee', e.target.value)}
                   className="w-full bg-transparent border-0 border-b-2 border-surface-highest focus:ring-0 focus:border-primary px-0 py-2 text-xl font-headline font-medium transition-all"
                 >
-                  <option value="2025">2025</option>
-                  <option value="2024">2024</option>
-                  <option value="2023">2023</option>
+                  {anneesProposees(projet.annee).map(annee => (
+                    <option key={annee} value={annee}>{annee}</option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -358,7 +359,7 @@ export default function ProjetForm({ projet, setProjet, onDemoFill, onReset, lig
               </div>
               <div className="flex items-center gap-3 text-xs">
                 <span className="material-symbols-outlined text-primary text-sm">check_circle</span>
-                <span>Base Carbone ADEME 2024</span>
+                <span>{FACTORS_LABEL}</span>
               </div>
             </div>
           </div>

@@ -4,6 +4,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { save as saveDialog, ask as askDialog } from '@tauri-apps/plugin-dialog'
 import { pickWorkdir, restoreWorkdir, readProjet, writeProjet, readFacteursCustom, writeFacteursCustom, pickLocalJsonFile, saveExportBytes, readProjetStamp, readFacteursCustomStamp, hasExternalChange, saveConflictCopy, getPosteNom, setPosteNom, getPosteId, writePresence, removePresence, listPresences } from './lib/store'
 import { stampLignes, autresPresents, PRESENCE_REFRESH_MS, PRESENCE_READ_MS } from './lib/equipe'
+import { defaultAnnee } from './data/referentiel'
 import NomPosteDialog from './components/NomPosteDialog'
 import { useAutoSave } from './hooks/useAutoSave'
 import SaveIndicator from './components/SaveIndicator'
@@ -126,7 +127,7 @@ function App() {
 
 const PROJET_INITIAL = {
   nom: '', naf: '', effectif: 0, ca: 0, surface: 0,
-  annee: '2025', perimetre: 'controle_operationnel', ville: '', secteur: '',
+  annee: defaultAnnee(), perimetre: 'controle_operationnel', ville: '', secteur: '',
   sites: [],
 }
 
@@ -255,7 +256,7 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal, posteNom = '', post
     }
   }, [projetPath, projet, lignes, sectionsStatus, sectionsAssignees])
   const projectData = { projet, lignes, sectionsStatus, sectionsAssignees }
-  const { saveStatus: projetSaveStatus, retry: retryProjet, flush: flushProjet } = useAutoSave(saveProjetFn, projectData)
+  const { saveStatus: projetSaveStatus, retry: retryProjet, flush: flushProjet, clearError: clearProjetError } = useAutoSave(saveProjetFn, projectData)
 
   // Auto-save facteurs custom
   const saveFcFn = useCallback(async () => {
@@ -273,7 +274,7 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal, posteNom = '', post
       savingRef.current--
     }
   }, [workdir, facteursState])
-  const { saveStatus: fcSaveStatus, retry: retryFc, flush: flushFacteurs } = useAutoSave(saveFcFn, facteursState)
+  const { saveStatus: fcSaveStatus, retry: retryFc, flush: flushFacteurs, clearError: clearFcError } = useAutoSave(saveFcFn, facteursState)
 
   // Chargement du projet sélectionné depuis un fichier JSON local.
   useEffect(() => {
@@ -333,6 +334,9 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal, posteNom = '', post
         } else {
           setFactorNotice(null)
         }
+        // Le contenu affiché est maintenant celui du disque.
+        clearProjetError()
+        clearFcError()
       } catch (err) {
         if (cancelled) return
         console.error('Erreur chargement projet:', err)
@@ -342,7 +346,7 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal, posteNom = '', post
     }
     load()
     return () => { cancelled = true }
-  }, [projetPath, workdir, loadRetry])
+  }, [projetPath, workdir, loadRetry, clearProjetError, clearFcError])
 
 
   // Présence : ce poste signale qu'il a le bilan ouvert (son propre fichier
@@ -634,7 +638,7 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal, posteNom = '', post
       effectif: 28,
       ca: 3500,
       surface: 450,
-      annee: '2025',
+      annee: defaultAnnee(),
       perimetre: 'controle_operationnel',
       ville: 'Lyon',
       secteur: 'transport_routier',

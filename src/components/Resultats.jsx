@@ -98,7 +98,7 @@ export default function Resultats({ projet, lignes, workdir, projetPath, facteur
   const [donutAnim, setDonutAnim] = useState('')
   const [hoveredSegment, setHoveredSegment] = useState(null)
 
-  const { snapshots: yearSnapshots, loading: yearLoading } = useMultiYearData(
+  const { snapshots: yearSnapshots, doublons: yearDoublons, loading: yearLoading } = useMultiYearData(
     workdir, projetPath, projet, filteredLignes, resultMode === 'evolution',
   )
 
@@ -430,7 +430,7 @@ export default function Resultats({ projet, lignes, workdir, projetPath, facteur
       </div>
 
       {resultMode === 'evolution' && (
-        <EvolutionPanel snapshots={yearSnapshots} loading={yearLoading} />
+        <EvolutionPanel snapshots={yearSnapshots} doublons={yearDoublons} loading={yearLoading} />
       )}
 
       {resultMode === 'bilan' && (<>

@@ -10,6 +10,15 @@ git push origin v0.3.0
 `.github/workflows/release.yml` construit alors les bundles macOS (arm64 et
 x64), Windows et Linux, puis crée la release GitHub.
 
+## Pré-version
+
+Une étiquette qui contient un tiret (`v0.4.0-beta.1`, `v0.5.0-rc.1`) crée une
+release marquée « Pre-release » : elle est téléchargeable, mais la dernière
+version stable reste la release « Latest ». Une étiquette sans tiret
+(`v0.4.0`) donne une release normale. Le numéro doit être le même que dans
+`package.json`, `src-tauri/Cargo.toml` et `src-tauri/tauri.conf.json`, sans le
+`v`.
+
 ## Artefacts publiés
 
 | Système | Fichier | Droits administrateur |

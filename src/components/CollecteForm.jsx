@@ -8,6 +8,7 @@ import { collecteGroupsMap as groupConfigMap } from '../data/collecteGroups'
 import { getMaterialite } from '../data/materialiteSectorielle'
 import { isTreated } from '../utils/statuts'
 import { LlmFilePicker } from './LlmReview'
+import { auteurLigne } from '../lib/equipe'
 
 function isMonetaire(unite) {
   if (!unite) return false
@@ -539,7 +540,16 @@ function LigneInput({ ligne, facteurs, facteursCustom, onUpdate, onRemove, sites
           </div>
         </div>
       </div>
-
+      {(() => {
+        const auteur = auteurLigne(ligne)
+        if (!auteur) return null
+        return (
+          <p className="mt-3 text-[10px] text-outline flex items-center gap-1" title={auteur.titre}>
+            <span className="material-symbols-outlined text-xs">{auteur.modifiee ? 'edit' : 'person'}</span>
+            {auteur.modifiee ? 'Modifiée' : 'Saisie'} · {auteur.texte}
+          </p>
+        )
+      })()}
     </div>
   )
 }

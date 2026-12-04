@@ -13,6 +13,13 @@ import {
   saveConflictCopy,
   writeFacteursCustom,
   writeProjet,
+  listProjets,
+  writePresence,
+  listPresences,
+  removePresence,
+  getPosteNom,
+  setPosteNom,
+  getPosteId,
 } from './store'
 
 describe('migrateProjetFile', () => {
@@ -192,5 +199,106 @@ describe('garde-fou dossier partagé', () => {
     await expect(writeFacteursCustom(dir, { facteurs: [{ id: 'f2' }] }, { expectedUpdatedAt: null }))
       .rejects.toMatchObject({ code: 'EXTERNAL_CHANGE' })
     expect((await readFacteursCustom(dir)).facteurs.map(f => f.id)).toEqual(['f1'])
+  })
+})
+
+function memoryStorage() {
+  const memory = new Map()
+  return {
+    getItem: key => (memory.has(key) ? memory.get(key) : null),
+    setItem: (key, value) => { memory.set(key, String(value)) },
+    removeItem: key => { memory.delete(key) },
+  }
+}
+
+describe('auteur des lignes dans le fichier', () => {
+  it('conserve creePar, creeLe, modifiePar, modifieLe', () => {
+    const data = migrateProjetFile({
+      lignes: [{
+        _key: 'l1', posteId: 'achats', valeur: 1,
+        creePar: 'Marie', creeLe: '2026-12-03T10:00:00.000Z',
+        modifiePar: 'Paul', modifieLe: '2026-12-04T10:00:00.000Z',
+      }],
+    })
+    expect(data.lignes[0]).toMatchObject({
+      creePar: 'Marie', creeLe: '2026-12-03T10:00:00.000Z',
+      modifiePar: 'Paul', modifieLe: '2026-12-04T10:00:00.000Z',
+    })
+  })
+
+  it('laisse absents les champs d’un ancien fichier', () => {
+    const [ligne] = migrateProjetFile({ lignes: [{ _key: 'l1', posteId: 'achats', valeur: 1 }] }).lignes
+    for (const field of ['creePar', 'creeLe', 'modifiePar', 'modifieLe']) {
+      expect(ligne).not.toHaveProperty(field)
+    }
+  })
+})
+
+describe('présence et réglages du poste (mode navigateur)', () => {
+  const dir = 'browser://equipe'
+
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', memoryStorage())
+    vi.stubGlobal('sessionStorage', memoryStorage())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('écrit un fichier par poste dans presence/, le relit et le supprime', async () => {
+    await writePresence(dir, { posteId: 'poste-a', nom: 'Marie', bilan: 'acme-2025.ocbilan.json' })
+    await writePresence(dir, { posteId: 'poste-b', nom: 'Paul', bilan: 'acme-2025.ocbilan.json' })
+    const files = JSON.parse(localStorage.getItem('open-carbon-tool.files'))
+    expect(Object.keys(files).sort()).toEqual([`${dir}/presence/poste-a.json`, `${dir}/presence/poste-b.json`])
+
+    const entries = await listPresences(dir)
+    expect(entries.map(e => e.nom).sort()).toEqual(['Marie', 'Paul'])
+    expect(entries[0]).toHaveProperty('vuLe')
+
+    await removePresence(dir, 'poste-a')
+    expect((await listPresences(dir)).map(e => e.nom)).toEqual(['Paul'])
+  })
+
+  it('n’affiche ni la présence ni les copies de conflit comme des bilans', async () => {
+    const path = `${dir}/acme-2025.ocbilan.json`
+    await writeProjet(path, { projet: { nom: 'Acme', annee: '2025' }, lignes: [] })
+    await writePresence(dir, { posteId: 'poste-a', nom: 'Marie', bilan: 'acme-2025.ocbilan.json' })
+    await saveConflictCopy(path, { projet: { nom: 'Acme', annee: '2025' }, lignes: [] })
+    const projets = await listProjets(dir)
+    expect(projets.map(p => p.name)).toEqual(['acme-2025.ocbilan.json'])
+    expect(projets[0].kind).toBe('project')
+  })
+
+  it('retient le nom du poste hors du dossier, propre à chaque onglet', async () => {
+    expect(await getPosteNom()).toBeNull()
+    expect(await setPosteNom('  Marie  ')).toBe('Marie')
+    expect(await getPosteNom()).toBe('Marie')
+
+    // Nouvel onglet : il reprend le dernier nom saisi, puis peut en changer
+    // sans modifier celui du premier onglet.
+    const premierOnglet = sessionStorage
+    vi.stubGlobal('sessionStorage', memoryStorage())
+    expect(await getPosteNom()).toBe('Marie')
+    await setPosteNom('Paul')
+    expect(await getPosteNom()).toBe('Paul')
+    vi.stubGlobal('sessionStorage', premierOnglet)
+    expect(await getPosteNom()).toBe('Marie')
+
+    const files = localStorage.getItem('open-carbon-tool.files')
+    expect(files).toBeNull()
+  })
+
+  it('accepte un nom vide (« Plus tard ») sans redemander', async () => {
+    await setPosteNom('')
+    expect(await getPosteNom()).toBe('')
+  })
+
+  it('donne un identifiant stable par onglet', async () => {
+    const id = await getPosteId()
+    expect(id).toBeTruthy()
+    expect(await getPosteId()).toBe(id)
+    vi.stubGlobal('sessionStorage', memoryStorage())
+    expect(await getPosteId()).not.toBe(id)
   })
 })

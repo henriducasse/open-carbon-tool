@@ -1,5 +1,11 @@
 import * as XLSX from 'xlsx'
 
+function dateCellule(iso) {
+  if (!iso) return ''
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('fr-FR')
+}
+
 export function genererRapportExcel(projet, lignes, resultats, categories, topPostes, qualiteDonnees) {
   const wb = XLSX.utils.book_new()
 
@@ -44,7 +50,8 @@ export function genererRapportExcel(projet, lignes, resultats, categories, topPo
   const header = [
     'Poste', 'Scope', 'Catégorie GHG', 'Catégorie BC',
     'Facteur d\'émission', 'Donnée brute', 'Unité', 'Précision', 'Source',
-    'Combustion (tCO₂e)', 'Amont S3.3 (tCO₂e)', 'Total (tCO₂e)', 'CO₂ biogénique (tCO₂)'
+    'Combustion (tCO₂e)', 'Amont S3.3 (tCO₂e)', 'Total (tCO₂e)', 'CO₂ biogénique (tCO₂)',
+    'Saisie par', 'Saisie le', 'Modifiée par', 'Modifiée le',
   ]
   const dataRows = lignes.filter(l => l.resultat).map(l => [
     l.posteId,
@@ -60,12 +67,17 @@ export function genererRapportExcel(projet, lignes, resultats, categories, topPo
     round3(l.resultat.amont_t),
     round3(l.resultat.total_t),
     round3(l.resultat.co2b_t || 0),
+    l.creePar || '',
+    dateCellule(l.creeLe),
+    l.modifiePar || '',
+    dateCellule(l.modifieLe),
   ])
   const wsDonnees = XLSX.utils.aoa_to_sheet([header, ...dataRows])
   wsDonnees['!cols'] = [
     { wch: 20 }, { wch: 6 }, { wch: 30 }, { wch: 30 },
     { wch: 25 }, { wch: 12 }, { wch: 10 }, { wch: 8 }, { wch: 20 },
     { wch: 15 }, { wch: 15 }, { wch: 15 }, { wch: 15 },
+    { wch: 18 }, { wch: 18 }, { wch: 18 }, { wch: 18 },
   ]
   XLSX.utils.book_append_sheet(wb, wsDonnees, 'Données')
 

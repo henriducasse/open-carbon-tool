@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import SaveIndicator from './SaveIndicator'
+import { formatPresents } from '../lib/equipe'
 
-export default function Header({ currentView, setCurrentView, projet, saveStatus, onBackToList, onShowLegal, onChangeWorkdir }) {
+export default function Header({ currentView, setCurrentView, projet, saveStatus, onBackToList, onShowLegal, onChangeWorkdir, posteNom = '', onEditNom, autresPostes = [] }) {
   const [menuOpen, setMenuOpen] = useState(false)
 
   const topNavItems = [
@@ -65,6 +66,16 @@ export default function Header({ currentView, setCurrentView, projet, saveStatus
       </div>
 
       <div className="flex items-center gap-4 relative">
+        {autresPostes.length > 0 && (
+          <span
+            className="flex items-center gap-1 text-[10px] font-bold text-on-primary-container uppercase tracking-widest"
+            title="Indicatif : ces personnes ont ce bilan ouvert en ce moment. Rien n’est bloqué."
+            role="status"
+          >
+            <span className="material-symbols-outlined text-sm">group</span>
+            {formatPresents(autresPostes)}
+          </span>
+        )}
         {saveStatus && <SaveIndicator status={saveStatus} />}
         <button
           onClick={() => setMenuOpen(!menuOpen)}
@@ -78,6 +89,15 @@ export default function Header({ currentView, setCurrentView, projet, saveStatus
               <p className="text-xs font-bold text-primary truncate">Open Carbon Tool</p>
               <p className="text-[10px] text-outline mt-1 truncate">Fichiers locaux</p>
             </div>
+            {onEditNom && (
+              <button
+                onClick={() => { onEditNom(); setMenuOpen(false) }}
+                className="w-full text-left px-4 py-3 text-xs font-bold text-secondary uppercase tracking-widest hover:bg-surface-low transition-colors flex items-center gap-2 border-b border-surface-container"
+              >
+                <span className="material-symbols-outlined text-sm">badge</span>
+                <span className="truncate">{posteNom ? `Votre nom : ${posteNom}` : 'Indiquer votre nom'}</span>
+              </button>
+            )}
             {onChangeWorkdir && (
               <button
                 onClick={() => { onChangeWorkdir(); setMenuOpen(false) }}

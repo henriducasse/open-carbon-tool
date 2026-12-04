@@ -39,4 +39,19 @@ describe('genererRapportExcel', () => {
     expect(donnees[1][0]).toBe('combustion_fixe')
     expect(donnees[1][11]).toBe(20.655)
   })
+
+  it('ajoute les colonnes auteur et date, vides pour une ligne sans auteur', () => {
+    const signees = [
+      { ...lignes[0], creePar: 'Marie', creeLe: '2026-12-03T10:00:00.000Z', modifiePar: 'Paul', modifieLe: '2026-12-04T10:00:00.000Z' },
+      lignes[0],
+    ]
+    const { bytes } = genererRapportExcel(projet, signees, resultats, {}, signees, 100)
+    const wb = XLSX.read(bytes, { type: 'array' })
+    const donnees = XLSX.utils.sheet_to_json(wb.Sheets['Données'], { header: 1, defval: '' })
+    expect(donnees[0].slice(13)).toEqual(['Saisie par', 'Saisie le', 'Modifiée par', 'Modifiée le'])
+    expect(donnees[1][13]).toBe('Marie')
+    expect(donnees[1][14]).toBeTruthy()
+    expect(donnees[1][15]).toBe('Paul')
+    expect(donnees[2].slice(13)).toEqual(['', '', '', ''])
+  })
 })

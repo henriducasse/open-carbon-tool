@@ -70,6 +70,9 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Open Carbon Tool ${{ github.ref_name }}'
+          # Une étiquette avec tiret (v0.4.0-beta.1) crée une pré-version, qui
+          # ne remplace pas la release « Latest ». Voir docs/RELEASE.md.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           releaseBody: |
             ## Quel fichier télécharger ?
 

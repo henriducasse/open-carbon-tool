@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Open Carbon Tool",
-  "version": "0.3.1",
+  "version": "0.4.0-beta.1",
   "identifier": "com.mobilitytransitionlab.opencarbontool",
   "build": {
     "frontendDist": "../dist",

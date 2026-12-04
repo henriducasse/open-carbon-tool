@@ -4,6 +4,10 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0-beta.1] — 2026-12-04
+
+Pré-version destinée à un essai à plusieurs postes sur un dossier partagé.
+
 ### Travail à plusieurs
 
 - Un bilan ouvert depuis un dossier partagé n'écrase plus les modifications

@@ -211,6 +211,37 @@ async function readData(path) {
   return migrateProjetFile(JSON.parse(await readText(path)))
 }
 
+// Horodatage tel qu'il est écrit sur le disque (null si absent). On ne passe
+// pas par normalizeData, qui fabrique un updatedAt quand le fichier n'en a pas.
+function rawStamp(raw) {
+  return raw && typeof raw === 'object' && typeof raw.updatedAt === 'string' ? raw.updatedAt : null
+}
+
+async function readStamp(path) {
+  if (!(await pathExists(path))) return null
+  return rawStamp(JSON.parse(await readText(path)))
+}
+
+// Un fichier a été modifié par ailleurs (autre poste, synchronisation du
+// dossier partagé) si son horodatage sur disque n'est plus celui qu'on a lu.
+// `expected === undefined` désactive le contrôle.
+export function hasExternalChange(diskUpdatedAt, expectedUpdatedAt) {
+  if (expectedUpdatedAt === undefined) return false
+  return (diskUpdatedAt ?? null) !== (expectedUpdatedAt ?? null)
+}
+
+function externalChangeError(path) {
+  const name = path.split(/[\\/]/).pop()
+  const error = new Error(`${name} a été modifié par ailleurs depuis son ouverture.`)
+  error.code = 'EXTERNAL_CHANGE'
+  return error
+}
+
+async function assertNoExternalChange(path, expectedUpdatedAt) {
+  if (expectedUpdatedAt === undefined) return
+  if (hasExternalChange(await readStamp(path), expectedUpdatedAt)) throw externalChangeError(path)
+}
+
 async function writeData(path, data) {
   return enqueue(path, async () => {
     const temporaryPath = `${path}.tmp`
@@ -326,15 +357,38 @@ export async function listProjets(workdir) {
   return projets.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
 }
 
+// `diskUpdatedAt` est l'horodatage lu sur le disque : à repasser tel quel à
+// writeProjet (expectedUpdatedAt) pour ne jamais écraser une version plus récente.
 export async function readProjet(path) {
-  return readData(path)
+  const raw = JSON.parse(await readText(path))
+  return { ...migrateProjetFile(raw), diskUpdatedAt: rawStamp(raw) }
 }
 
-export async function writeProjet(path, input) {
+export async function readProjetStamp(path) {
+  return readStamp(path)
+}
+
+export async function writeProjet(path, input, { expectedUpdatedAt } = {}) {
+  await assertNoExternalChange(path, expectedUpdatedAt)
   const previous = await pathExists(path) ? await readData(path) : {}
   const data = dataForWrite(input, previous)
   await writeData(path, data)
   return { ...data, path, filePath: path, kind: 'project' }
+}
+
+// Met de côté l'état en mémoire quand le fichier du bilan a changé par ailleurs.
+// La copie va dans `conflits/`, hors de la bibliothèque : elle ne fausse ni la
+// liste des bilans ni l'analyse multi-années, et se réimporte comme un bilan.
+export async function saveConflictCopy(path, input) {
+  const workdir = path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')))
+  const conflictDir = await pathFor(workdir, 'conflits')
+  await ensureDirectory(conflictDir)
+  const name = path.split(/[\\/]/).pop()
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  const destination = await pathFor(conflictDir, `${stamp}-${name}`)
+  const data = { ...normalizeData(input), updatedAt: new Date().toISOString() }
+  await writeData(destination, data)
+  return destination
 }
 
 export async function createProjet(workdir) {
@@ -458,18 +512,23 @@ export function normalizeFacteursCustomState(raw = {}) {
 
 export async function readFacteursCustom(workdir) {
   const path = await customFactorsPath(workdir)
-  if (!(await pathExists(path))) return { facteurs: [], archivedCatalogIds: [] }
+  if (!(await pathExists(path))) return { facteurs: [], archivedCatalogIds: [], updatedAt: null }
   let raw
   try {
     raw = JSON.parse(await readText(path))
   } catch (error) {
     throw new Error(`Impossible de lire facteurs-custom.json : ${error.message || 'JSON invalide'}`)
   }
-  return normalizeFacteursCustomState(raw)
+  return { ...normalizeFacteursCustomState(raw), updatedAt: rawStamp(raw) }
 }
 
-export async function writeFacteursCustom(workdir, state) {
+export async function readFacteursCustomStamp(workdir) {
+  return readStamp(await customFactorsPath(workdir))
+}
+
+export async function writeFacteursCustom(workdir, state, { expectedUpdatedAt } = {}) {
   const path = await customFactorsPath(workdir)
+  await assertNoExternalChange(path, expectedUpdatedAt)
   const { facteurs, archivedCatalogIds } = normalizeFacteursCustomState(state)
   const data = {
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -480,6 +539,7 @@ export async function writeFacteursCustom(workdir, state) {
     archivedCatalogIds,
   }
   await writeData(path, data)
+  return data.updatedAt
 }
 
 export async function saveExportBytes(path, bytes) {

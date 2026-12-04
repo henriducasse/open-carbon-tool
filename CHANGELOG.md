@@ -4,6 +4,19 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Unreleased]
 
+### Travail à plusieurs
+
+- Un bilan ouvert depuis un dossier partagé n'écrase plus les modifications
+  d'un collègue : avant chaque enregistrement, l'application vérifie que le
+  fichier n'a pas changé sur le disque. En cas de conflit, rien n'est écrit et
+  un bandeau propose de recharger ou de mettre sa version de côté dans
+  `conflits/`.
+- Les modifications reçues du dossier partagé sont rechargées automatiquement
+  (au retour sur la fenêtre et toutes les 10 secondes) quand rien n'est en
+  attente d'enregistrement.
+- Ouvrir ou consulter un bilan ne réécrit plus son fichier ni
+  `facteurs-custom.json`.
+
 ## [0.3.1] — 2026-07-15
 
 ### Rapport PDF

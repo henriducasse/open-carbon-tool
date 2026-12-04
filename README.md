@@ -110,7 +110,9 @@ Chaque bilan est enregistré sous la forme `<slug>-<annee>.ocbilan.json`. Le for
 
 ## Pourquoi local-first ?
 
-Les données restent sur la machine du consultant ou du client. Le dossier peut être placé dans un espace partagé pour collaborer, sans créer de compte ni transmettre les données à un tiers.
+Les données restent sur la machine du consultant ou du client. Le dossier peut être placé dans un espace partagé (SharePoint, OneDrive, Drive, serveur de fichiers) pour collaborer, sans créer de compte ni transmettre les données à un tiers.
+
+À plusieurs sur le même bilan, l'application ne remplace jamais une version plus récente : elle recharge les modifications des autres et, si deux personnes ont modifié le bilan en même temps, elle prévient au lieu d'écraser. Ce n'est pas de l'édition simultanée : pour l'instant, mieux vaut se répartir les moments de saisie.
 
 ## Limites
 

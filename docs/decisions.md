@@ -93,3 +93,28 @@ La dépendance pointe désormais vers le tarball officiel
 `https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz` (API identique,
 vulnérabilités corrigées). Les mises à jour futures se font en changeant
 l'URL de version dans package.json, pas via `npm update`.
+
+## 2026-12-04 — Dossier partagé : ne jamais écraser, puis un fichier par contributeur
+
+Cible : travail à plusieurs avec un simple dossier SharePoint/OneDrive comme
+« backend », sans serveur ni compte.
+
+Étape 1 (faite) : verrou optimiste sur `updatedAt`. Avant d'écrire, l'app
+compare l'horodatage du disque à celui qu'elle a chargé ; s'il diffère elle
+n'écrit pas et propose de recharger ou de mettre la version locale de côté
+dans `conflits/`. Elle recharge seule les changements externes quand l'état
+local est propre, et n'écrit plus rien tant que l'utilisateur n'a rien modifié.
+Aucun changement de format.
+
+Limite connue : le contrôle se fait sur le fichier local. Si deux postes
+enregistrent dans la même fenêtre de synchronisation, c'est le client de
+synchronisation qui tranche (copie « en conflit » côté OneDrive), et l'app ne
+la voit pas.
+
+Étape 2 (à faire) : supprimer cette limite en donnant un seul auteur à chaque
+fichier — lignes de collecte dans un fichier par contributeur, cadrage
+(périmètre, sites, statuts, assignations) réservé au référent, l'app
+assemblant le tout à la lecture. À valider sur un vrai SharePoint avant de
+figer le format (délais de synchronisation, fréquence d'écriture tolérée).
+Fusion ligne par ligne dans un fichier unique écartée : elle ne protège pas
+des copies en conflit créées par le client de synchronisation.

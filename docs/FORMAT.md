@@ -56,6 +56,15 @@ l'utilisateur.
 Les fichiers supprimés sont déplacés vers `.corbeille/` avec un préfixe temporel.
 Ils ne sont jamais supprimés directement par l'application.
 
+## Dossier partagé
+
+`updatedAt` sert de numéro de version. L'application retient celui qu'elle a lu
+et refuse d'écrire si le fichier en porte un autre au moment d'enregistrer
+(même règle pour `facteurs-custom.json`). L'utilisateur peut alors recharger,
+ou mettre sa version de côté : elle est écrite dans `conflits/` sous la forme
+`<horodatage>-<nom du bilan>`, hors de la bibliothèque, et se réimporte comme
+un bilan ordinaire.
+
 ## Facteurs personnalisés
 
 Les facteurs personnalisés sont regroupés dans `facteurs-custom.json` à la racine

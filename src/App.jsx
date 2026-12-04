@@ -1,8 +1,8 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isTauri } from '@tauri-apps/api/core'
 import { save as saveDialog, ask as askDialog } from '@tauri-apps/plugin-dialog'
-import { pickWorkdir, restoreWorkdir, readProjet, writeProjet, readFacteursCustom, writeFacteursCustom, pickLocalJsonFile, saveExportBytes } from './lib/store'
+import { pickWorkdir, restoreWorkdir, readProjet, writeProjet, readFacteursCustom, writeFacteursCustom, pickLocalJsonFile, saveExportBytes, readProjetStamp, readFacteursCustomStamp, hasExternalChange, saveConflictCopy } from './lib/store'
 import { useAutoSave } from './hooks/useAutoSave'
 import SaveIndicator from './components/SaveIndicator'
 import Header from './components/Header'
@@ -90,6 +90,17 @@ function allowedPosteIdsForView(view) {
     : null
 }
 
+// Délai entre deux vérifications du dossier partagé (ms).
+const EXTERNAL_CHECK_INTERVAL = 10000
+
+function serializeProjet({ projet, lignes, sectionsStatus, sectionsAssignees }) {
+  return JSON.stringify({ projet, lignes, sectionsStatus, sectionsAssignees })
+}
+
+function serializeFacteurs({ facteurs, archivedCatalogIds }) {
+  return JSON.stringify({ facteurs, archivedCatalogIds })
+}
+
 function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
   const [currentView, setCurrentView] = useState('collecte-energie')
   const [projetPath, setProjetPath] = useState(null)
@@ -108,6 +119,19 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
   const [llmNotice, setLlmNotice] = useState(null)
   const facteursCustom = facteursState.facteurs
   const archivedCatalogIds = facteursState.archivedCatalogIds
+
+  // Garde-fou dossier partagé. Pour chaque fichier on retient l'horodatage lu
+  // sur le disque (stamp) et le contenu tel qu'il y est (synced). `synced` à
+  // null signifie « pas encore chargé » : aucune écriture n'est alors permise.
+  const projetStampRef = useRef(undefined)
+  const projetSyncedRef = useRef(null)
+  const fcStampRef = useRef(undefined)
+  const fcSyncedRef = useRef(null)
+  const savingRef = useRef(0)
+  const silentReloadRef = useRef(false)
+  const latestRef = useRef(null)
+  const [externalChange, setExternalChange] = useState(false)
+  const [syncNotice, setSyncNotice] = useState(null)
 
   const setFacteursCustom = useCallback(updater => {
     setFacteursState(previous => ({
@@ -128,18 +152,35 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
   // Chargement du projet sélectionné depuis un fichier JSON local.
   useEffect(() => {
     if (!projetPath) return
+    let cancelled = false
     async function load() {
-      setDataLoading(true)
+      const silent = silentReloadRef.current
+      silentReloadRef.current = false
+      // Bloque toute sauvegarde tant que l'état en mémoire n'est pas celui du disque.
+      projetSyncedRef.current = null
+      fcSyncedRef.current = null
+      if (!silent) setDataLoading(true)
       setLoadError(null)
       try {
         const data = await readProjet(projetPath)
+        const { updatedAt: fcStamp, ...factorState } = await readFacteursCustom(workdir)
+        if (cancelled) return
         setProjet(data.projet)
         setSectionsStatus(data.sectionsStatus || {})
         setSectionsAssignees(data.sectionsAssignees || {})
-        const factorState = await readFacteursCustom(workdir)
         const customFactors = factorState.facteurs
         setFacteursState(factorState)
         const sourceLines = data.lignes || []
+        projetStampRef.current = data.diskUpdatedAt
+        projetSyncedRef.current = serializeProjet({
+          projet: data.projet,
+          lignes: sourceLines,
+          sectionsStatus: data.sectionsStatus || {},
+          sectionsAssignees: data.sectionsAssignees || {},
+        })
+        fcStampRef.current = fcStamp
+        fcSyncedRef.current = serializeFacteurs(factorState)
+        setExternalChange(false)
         const factorsChanged = data.factorsVersion !== FACTORS_VERSION
         const nextLines = factorsChanged
           ? sourceLines.map(line => ({
@@ -167,12 +208,14 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
           setFactorNotice(null)
         }
       } catch (err) {
+        if (cancelled) return
         console.error('Erreur chargement projet:', err)
         setLoadError(`Impossible de charger ${projetPath}. ${err.message || 'Le fichier est-il toujours accessible ?'}`)
       }
       setDataLoading(false)
     }
     load()
+    return () => { cancelled = true }
   }, [projetPath, workdir, loadRetry])
 
 
@@ -184,6 +227,9 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
   }
 
   function handleBackToList() {
+    projetSyncedRef.current = null
+    setExternalChange(false)
+    setSyncNotice(null)
     setProjetPath(null)
     setCurrentView('collecte-energie')
     resetProjetState()
@@ -191,22 +237,111 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
 
   // Auto-save projet
   const saveProjetFn = useCallback(async () => {
-    if (projetPath) await writeProjet(projetPath, {
-      projet,
-      lignes,
-      sectionsStatus,
-      sectionsAssignees,
-      factorsVersion: FACTORS_VERSION,
-    })
+    if (!projetPath || projetSyncedRef.current === null) return
+    const snapshot = serializeProjet({ projet, lignes, sectionsStatus, sectionsAssignees })
+    // Rien à écrire : ouvrir ou consulter un bilan ne doit pas toucher au fichier.
+    if (snapshot === projetSyncedRef.current) return
+    savingRef.current++
+    try {
+      const written = await writeProjet(projetPath, {
+        projet,
+        lignes,
+        sectionsStatus,
+        sectionsAssignees,
+        factorsVersion: FACTORS_VERSION,
+      }, { expectedUpdatedAt: projetStampRef.current })
+      projetStampRef.current = written.updatedAt
+      projetSyncedRef.current = snapshot
+    } catch (error) {
+      if (error.code === 'EXTERNAL_CHANGE') setExternalChange(true)
+      throw error
+    } finally {
+      savingRef.current--
+    }
   }, [projetPath, projet, lignes, sectionsStatus, sectionsAssignees])
   const projectData = { projet, lignes, sectionsStatus, sectionsAssignees }
   const { saveStatus: projetSaveStatus, retry: retryProjet, flush: flushProjet } = useAutoSave(saveProjetFn, projectData)
 
   // Auto-save facteurs custom
   const saveFcFn = useCallback(async () => {
-    if (workdir) await writeFacteursCustom(workdir, facteursState)
+    if (!workdir || fcSyncedRef.current === null) return
+    const snapshot = serializeFacteurs(facteursState)
+    if (snapshot === fcSyncedRef.current) return
+    savingRef.current++
+    try {
+      fcStampRef.current = await writeFacteursCustom(workdir, facteursState, { expectedUpdatedAt: fcStampRef.current })
+      fcSyncedRef.current = snapshot
+    } catch (error) {
+      if (error.code === 'EXTERNAL_CHANGE') setExternalChange(true)
+      throw error
+    } finally {
+      savingRef.current--
+    }
   }, [workdir, facteursState])
   const { saveStatus: fcSaveStatus, retry: retryFc, flush: flushFacteurs } = useAutoSave(saveFcFn, facteursState)
+
+  useEffect(() => {
+    latestRef.current = { projet, lignes, sectionsStatus, sectionsAssignees, facteursState }
+  })
+
+  // Surveille le dossier partagé : si un fichier a changé par ailleurs, on
+  // recharge sans bruit quand rien n'est en attente ici, sinon on demande.
+  useEffect(() => {
+    if (!projetPath || externalChange) return undefined
+    let cancelled = false
+    async function check() {
+      if (document.visibilityState === 'hidden') return
+      if (projetSyncedRef.current === null || savingRef.current > 0) return
+      try {
+        const [stamp, fcStamp] = await Promise.all([
+          readProjetStamp(projetPath),
+          readFacteursCustomStamp(workdir),
+        ])
+        if (cancelled || projetSyncedRef.current === null || savingRef.current > 0) return
+        const changed = hasExternalChange(stamp, projetStampRef.current)
+          || hasExternalChange(fcStamp, fcStampRef.current)
+        if (!changed) return
+        const latest = latestRef.current
+        const dirty = serializeProjet(latest) !== projetSyncedRef.current
+          || serializeFacteurs(latest.facteursState) !== fcSyncedRef.current
+        if (dirty) {
+          setExternalChange(true)
+          return
+        }
+        silentReloadRef.current = true
+        setSyncNotice('Bilan mis à jour : des modifications ont été reçues depuis le dossier partagé.')
+        setLoadRetry(r => r + 1)
+      } catch {
+        // Fichier en cours de synchronisation ou dossier momentanément
+        // inaccessible : on réessaiera au prochain passage.
+      }
+    }
+    const interval = setInterval(check, EXTERNAL_CHECK_INTERVAL)
+    window.addEventListener('focus', check)
+    return () => {
+      cancelled = true
+      clearInterval(interval)
+      window.removeEventListener('focus', check)
+    }
+  }, [projetPath, workdir, externalChange])
+
+  const handleReloadFromDisk = useCallback(() => {
+    setSyncNotice(null)
+    setLoadRetry(r => r + 1)
+  }, [])
+
+  const handleKeepMineAsCopy = useCallback(async () => {
+    try {
+      const destination = await saveConflictCopy(projetPath, {
+        ...latestRef.current,
+        factorsVersion: FACTORS_VERSION,
+      })
+      setSyncNotice(`Votre version a été mise de côté : ${destination}. La version du dossier partagé est rechargée.`)
+      setLoadRetry(r => r + 1)
+    } catch (error) {
+      setSyncNotice(`Impossible de mettre votre version de côté : ${error.message || 'erreur d’écriture'}. Rien n’a été rechargé.`)
+    }
+  }, [projetPath])
 
   useEffect(() => {
     if (!isTauri()) return undefined
@@ -532,7 +667,39 @@ function AppContent({ workdir, onChangeWorkdir, onShowLegal }) {
       />
       {showSidebar && <Sidebar currentView={currentView} setCurrentView={setCurrentView} projet={projet} />}
 
-      {saveStatus === 'error' && (
+      {externalChange && (
+        <div className={`${showSidebar ? 'ml-64' : 'ml-0'} bg-error text-on-primary px-8 py-3 flex items-center justify-between gap-4`} role="alert">
+          <div className="flex items-center gap-3">
+            <span className="material-symbols-outlined text-sm">sync_problem</span>
+            <span className="text-xs font-bold uppercase tracking-widest">
+              Ce bilan a été modifié par quelqu’un d’autre. Vos dernières modifications ne sont pas enregistrées et rien n’a été écrasé.
+            </span>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              onClick={handleReloadFromDisk}
+              className="flex items-center gap-2 bg-on-primary/20 hover:bg-on-primary/30 px-4 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors"
+            >
+              <span className="material-symbols-outlined text-sm">refresh</span>
+              Recharger
+            </button>
+            <button
+              onClick={handleKeepMineAsCopy}
+              className="flex items-center gap-2 bg-on-primary/20 hover:bg-on-primary/30 px-4 py-1.5 text-xs font-bold uppercase tracking-widest transition-colors"
+            >
+              <span className="material-symbols-outlined text-sm">file_copy</span>
+              Mettre ma version de côté
+            </button>
+          </div>
+        </div>
+      )}
+      {syncNotice && (
+        <div className={`${showSidebar ? 'ml-64' : 'ml-0'} bg-primary-container text-on-primary px-8 py-3 flex items-center justify-between`} role="status">
+          <span className="text-xs font-bold uppercase tracking-widest">{syncNotice}</span>
+          <button onClick={() => setSyncNotice(null)} className="material-symbols-outlined text-sm" aria-label="Fermer le message">close</button>
+        </div>
+      )}
+      {saveStatus === 'error' && !externalChange && (
         <div className={`${showSidebar ? 'ml-64' : 'ml-0'} bg-error text-on-primary px-8 py-3 flex items-center justify-between`}>
           <div className="flex items-center gap-3">
             <span className="material-symbols-outlined text-sm">error</span>

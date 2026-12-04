@@ -16,6 +16,35 @@ Format basé sur [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   attente d'enregistrement.
 - Ouvrir ou consulter un bilan ne réécrit plus son fichier ni
   `facteurs-custom.json`.
+- Au premier lancement, l'application demande « Votre nom » (modifiable
+  ensuite dans le menu ⋮). Le nom reste dans les réglages de l'ordinateur,
+  jamais dans le dossier partagé ; sans nom, rien ne change.
+- Chaque ligne de collecte retient qui l'a saisie et qui l'a modifiée en
+  dernier, avec la date (« Modifiée · Paul, 4 déc. »). Ces informations
+  apparaissent aussi en colonnes dans l'export Excel. Ouvrir un bilan ou
+  recalculer les facteurs ne signe rien ; les anciens fichiers s'ouvrent tels
+  quels.
+- L'en-tête du bilan indique « Aussi ouvert par … » quand un collègue a le même
+  bilan ouvert. Chaque poste écrit son propre petit fichier dans `presence/`,
+  rafraîchi toutes les 2 minutes et ignoré après 5 minutes. Purement
+  indicatif : rien n'est bloqué.
+
+### Corrigé
+
+- Le libellé de la base de facteurs (interface, Excel, PDF) correspond
+  désormais à la version réellement embarquée : « Base Empreinte ADEME v23.6 »
+  au lieu de « Base Carbone ADEME 2024 ».
+- Plus d'alerte sur le ratio par salarié quand l'effectif n'est pas renseigné.
+- Plan d'action : l'émission associée à chaque action inclut l'amont, comme le
+  classement des postes.
+- Un nouveau bilan prend par défaut l'année précédente (et non plus 2025) ; la
+  liste des années suit le calendrier.
+- Analyse multi-années : quand deux bilans portent la même année, un message
+  dit lequel est comparé et lequel est ignoré.
+- Après « Recharger » dans le bandeau de conflit, l'indicateur de sauvegarde ne
+  reste plus bloqué sur « Erreur ».
+- Mode navigateur : la liste des bilans ne montre plus les fichiers rangés dans
+  les sous-dossiers (`conflits/`, `presence/`, `.corbeille/`).
 
 ## [0.3.1] — 2026-07-15
 
